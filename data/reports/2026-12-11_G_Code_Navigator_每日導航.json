@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "report_id": "gcode-navigator",
+    "date": "2026-12-11",
+    "generated_at": "2026-12-11T09:20:13+08:00",
+    "producer": "sync-g-code",
+    "source_chain": "gemini",
+    "model": "gemini-3.6-flash"
+  },
+  "quote": {
+    "en": "Winter is not a system shutdown, but a deep recalibration of your neural signal-to-noise ratio.",
+    "zh": "冬季並非系統停擺，而是神經訊噪比的深度重置與微調。"
+  },
+  "guidance": "今日冬季律動進入深層的能量微調期。高敏感先行者常將過載的環境訊號誤判為焦慮，實則這是大腦高密度感知數據的展現。請將感知轉化為技術觀察：減少外界資訊輸入，激活預設模式網路進行神經剪枝。當你停止抵抗內部波動，高靈敏度將即刻化為精準的量子觀察者力量，重組你的現實藍圖。"
+}
