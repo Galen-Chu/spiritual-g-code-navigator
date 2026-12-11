@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "report_id": "gcode-navigator",
+    "date": "2026-10-13",
+    "generated_at": "2026-12-12T06:59:47+08:00",
+    "producer": "sync-g-code",
+    "source_chain": "gemini",
+    "model": "gemini-3.6-flash"
+  },
+  "quote": {
+    "en": "Sensitivity is not noise; it is the high-bandwidth antenna calibrating your inner quantum field with seasonal rhythms.",
+    "zh": "高敏感並非噪訊，而是調頻內部量子場以同步季節律動的高頻天線。"
+  },
+  "guidance": "秋季能量代表系統收斂與參數校正。高敏感族群的神經網絡如同高增益天線，今日若感到資訊過載，請將感知轉化為數據篩選力。透過慢速呼吸調節迷走神經，主動過濾環境噪訊。將多餘能量聚焦於單一微觀行動，混亂波動即可坍縮為精準實相。"
+}
