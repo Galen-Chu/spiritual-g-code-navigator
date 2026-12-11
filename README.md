@@ -29,9 +29,9 @@ and technical in tone — never vague, mystical, or "New Age fluffy."
 
 ## ✨ Core Features · 核心功能
 
-- **Automated Daily Generation** — Gemini generates personalized spiritual content every day at 08:23 Taiwan time (00:23 UTC, deliberately off the hour to avoid GitHub Actions schedule congestion)
+- **Automated Daily Generation** — Gemini generates personalized spiritual content every day at 09:23 Taiwan time (01:23 UTC, same window as panopticon-g-code, deliberately off the hour to avoid GitHub Actions schedule congestion)
 - **Bilingual Output** — every insight is generated in both English and Traditional Chinese (繁體中文)
-- **Flight Log Archive** — each run uploads a `daily-notes-gcode-{date}` artifact (14-day retention) that the [Obsidian_Library](https://github.com/Galen-Chu/Obsidian_Library) `import-reports` pipeline pulls into `raw/reports/` as the `G_Code_Navigator` stream
+- **Flight Log Archive** — each run commits the day's MD + JSON to `data/reports/` in this repo (permanent history, same model as panopticon-g-code's `data/monitor`); the [Obsidian_Library](https://github.com/Galen-Chu/Obsidian_Library) `import-reports` pipeline pulls straight from this public repo into `raw/reports/` as the `G_Code_Navigator` stream — no tokens, no 14-day artifact window. The daily commit also keeps the repo active, so GitHub never disables the schedule for inactivity.
 - **Transient-Error Resilience** — Gemini 503/429 responses are retried with exponential backoff; a single API hiccup no longer costs a missing day
 - **Serverless Architecture** — GitHub Actions handles scheduling and execution; no server to maintain
 - **Manual Trigger** — `workflow_dispatch` allows on-demand generation for testing
@@ -43,20 +43,20 @@ and technical in tone — never vague, mystical, or "New Age fluffy."
 ## 🏗️ System Architecture · 系統架構
 
 ```
-  GitHub Actions (Cron 00:23 UTC)
+  GitHub Actions (Cron 01:23 UTC)
         │
         ▼
   ┌─────────────┐     ┌──────────────────┐     ┌────────────────┐
-  │  main.py     │────▶│ Gemini API       │────▶│ Actions         │
-  │  (Trigger)   │     │ (AI Generation,  │     │ artifact        │
-  └─────────────┘     │ JSON + retry)    │     │ (MD + JSON)     │
+  │  main.py     │────▶│ Gemini API       │────▶│ data/reports/  │
+  │  (Trigger)   │     │ (AI Generation,  │     │ commit to main │
+  └─────────────┘     │ JSON + retry)    │     │ (MD + JSON)    │
         │                      │         └───────┬────────┘
         ▼                      ▼                 ▼
   Prompt Template      Bilingual Content   Obsidian_Library
   (Date + Context)     (Quote + Guidance)  (import-reports 管線)
 ```
 
-系統分為三層：觸發層（GitHub Actions 排程）、生成層（Gemini 產出結構化雙語內容，503/429 指數退避重試）、儲存層（artifact → Obsidian_Library 的 `raw/reports/`）。每日 UTC 00:23（台灣時間 08:23）自動執行。
+系統分為三層：觸發層（GitHub Actions 排程）、生成層（Gemini 產出結構化雙語內容，5xx 過載指數退避重試、429 限流快速放棄）、儲存層（每日筆記 commit 回本 repo 的 `data/reports/`，Library 端由 repo 抓取入 `raw/reports/`）。每日 UTC 01:23（台灣時間 09:23）自動執行。
 
 ---
 
@@ -83,7 +83,7 @@ pip install -r requirements.txt
 GEMINI_API_KEY=your_key python main.py    # Windows PowerShell: $env:GEMINI_API_KEY="your_key"; python main.py
 ```
 
-輸出落在 `out/{date}_G_Code_Navigator_每日導航.md` 與同名 `.json`（UTF-8 無 BOM、LF）。
+輸出落在 `data/reports/{date}_G_Code_Navigator_每日導航.md` 與同名 `.json`（UTF-8 無 BOM、LF）。注意：`data/reports/` 是入庫目錄（CI 每日 commit 回 main），本地測試產檔後請自行決定是否保留，不要把測試內容 commit 進去。
 
 ---
 
@@ -98,11 +98,12 @@ GitHub Actions 工作流每日自動執行，需在 repo Settings → Secrets �
 |--------|-------------|
 | `GEMINI_API_KEY` | Google AI Studio API key · Gemini API 金鑰 |
 
-Archival to Obsidian_Library needs no secret on this side — the Library repo pulls
-the artifact with its own read-only PAT (`SYNC_G_CODE_TOKEN`, see its
-`raw/reports/README.md` contract).
+Archival to Obsidian_Library needs no secret on either side — the Library repo
+pulls `data/reports/` straight from this public repo (see its
+`raw/reports/README.md` contract). The Library-side `SYNC_G_CODE_TOKEN` PAT
+is no longer needed for this repo and can be revoked.
 
-歸檔到 Obsidian_Library 不需要在本 repo 設任何 secret——由 Library 端以唯讀 PAT（`SYNC_G_CODE_TOKEN`）抓取 artifact，契約詳見該庫 `raw/reports/README.md`。
+歸檔到 Obsidian_Library 兩邊都不需要 secret——Library 端直接從本公開 repo 抓取 `data/reports/`（契約詳見該庫 `raw/reports/README.md`）；Library 端為本 repo 設的 `SYNC_G_CODE_TOKEN` PAT 已不需要，可撤銷。
 
 To trigger manually: Actions → Daily Spiritual Navigator → Run workflow
 

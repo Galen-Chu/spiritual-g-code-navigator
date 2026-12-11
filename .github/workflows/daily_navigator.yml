@@ -2,13 +2,18 @@ name: Daily Spiritual Navigator
 
 on:
   schedule:
-    # 每天台灣時間早上 8:23 執行 (UTC 0:23)——刻意離開整點，
-    # 避開 GitHub Actions 排程尖峰（實測整點延遲可達 3～5 小時）
-    - cron: '23 0 * * *'
-  workflow_dispatch: # 允許手動觸發測試
+    # 每天台灣時間早上 9:23 執行 (UTC 1:23)——與 panopticon-g-code 同時段，
+    # 刻意離開整點，避開 GitHub Actions 排程尖峰（實測整點延遲可達 3～5 小時）
+    - cron: '23 1 * * *'
+  workflow_dispatch: # 允許手動觸發測試／補產
+
+# 回存步驟會 push 到 main——序列化，避免兩個觸發（排程＋手動補產）的 push 互相競爭
+concurrency:
+  group: sync-g-code-daily-navigator
+  cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # archive step commits daily notes back to main
 
 jobs:
   build:
@@ -34,12 +39,21 @@ jobs:
           python main.py
           echo "REPORT_DATE=$(TZ=Asia/Taipei date +%F)" >> "$GITHUB_OUTPUT"
 
-      - name: Upload daily notes artifact
-        # 給 Obsidian_Library 的 import-reports 管線抓取（pull 模型，
-        # 契約見該庫 raw/reports/README.md；檔名需 YYYY-MM-DD_ 前綴）
-        uses: actions/upload-artifact@v7
-        with:
-          name: daily-notes-gcode-${{ steps.navigator.outputs.REPORT_DATE }}
-          path: out/
-          retention-days: 14
-          if-no-files-found: error
+      - name: Archive daily notes (commit to main)
+        # 每日筆記回存本 repo 的 data/reports/（git 當長期檔案庫，作法同
+        # panopticon-g-code）；Obsidian_Library 的 import-reports 管線改由
+        # 本 repo 抓取（公開 repo 免 token、無 artifact 14 天保留期限制）。
+        # 每日 commit 亦讓 repo 保持活躍（GitHub 會停用 60 天無活動
+        # repo 的排程工作流程）。
+        env:
+          REPORT_DATE: ${{ steps.navigator.outputs.REPORT_DATE }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/reports
+          if git diff --cached --quiet; then
+            echo "No new notes to archive."
+          else
+            git commit -m "data: archive ${REPORT_DATE} navigator report"
+            git push
+          fi

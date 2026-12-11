@@ -16,10 +16,13 @@ MODEL = "gemini-3.6-flash"
 TZ = zoneinfo.ZoneInfo("Asia/Taipei")
 
 # 輸出契約：Obsidian_Library 的 raw/reports/ 檔名規則
-# {date}_{Stream}_{標題}.md / .json，日期取自檔名前綴（非 artifact created_at）
+# {date}_{Stream}_{標題}.md / .json，日期取自檔名前綴
 STREAM = "G_Code_Navigator"
 TITLE = "每日導航"
-OUT_DIR = Path(__file__).resolve().parent / "out"
+# 每日筆記回存進本 repo（git 當長期檔案庫，作法同 panopticon-g-code 的
+# data/monitor）：CI 的 archive 步驟 commit 回 main；Library 端 import-reports
+# 管線直接由這裡抓取——免 token、無 artifact 14 天保留期限制
+OUT_DIR = Path(__file__).resolve().parent / "data" / "reports"
 
 # 暫時性錯誤分兩類，重試策略不同：
 # - 5xx 過載／上游錯誤：指數退避重試，視窗約 17 分鐘
@@ -176,7 +179,7 @@ def render_json(today: str, data: dict) -> str:
 
 
 def write_files(today: str, data: dict) -> list:
-    OUT_DIR.mkdir(exist_ok=True)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     stem = f"{today}_{STREAM}_{TITLE}"
     files = []
     for suffix, text in ((".md", render_markdown(today, data)),
