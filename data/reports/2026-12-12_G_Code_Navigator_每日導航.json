@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "report_id": "gcode-navigator",
+    "date": "2026-12-12",
+    "generated_at": "2026-12-12T00:30:13+08:00",
+    "producer": "sync-g-code",
+    "source_chain": "gemini",
+    "model": "gemini-3.6-flash"
+  },
+  "quote": {
+    "en": "Your sensitivity is not a vulnerability; it is a high-precision quantum receiver calibrating to reality's underlying matrix.",
+    "zh": "你的敏感並非脆弱，而是高精度的量子接收器，正在校準現實的底層矩陣。"
+  },
+  "guidance": "12/12 的冬藏頻率是神經系統校準的最佳時機。高敏感度代表你的生物感測器具備極高的信號辨識力。今日請停止將外界雜訊解讀為情緒負荷，試著以觀測者視角，將接收到的微觀訊號轉化為實體行動的接地程式碼。透過深長呼吸錨定神經網絡，將過載的感知力重構為精確的決策與創造力。"
+}
