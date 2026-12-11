@@ -33,6 +33,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # 取「開跑當下」的 main，而非觸發當下的 SHA：排隊在 concurrency 後的 run
+          # 若用觸發時的舊 SHA，會看不到前一個 run 剛回存的日報（先查再寫失準），
+          # push 也會被拒（2026-12-11 補產 10-15 實例）
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -72,5 +77,13 @@ jobs:
           else
             dates=$(git diff --cached --name-only | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -u | paste -sd, -)
             git commit -m "data: archive ${dates} navigator report"
-            git push
+            # 保險：遠端在本 run 期間仍有新 commit 時 rebase 後重推
+            # （各日期檔案互不重疊，rebase 不會衝突）
+            for i in 1 2 3; do
+              git push && exit 0
+              echo "push 被拒，rebase 到最新 main 後重試（$i/3）…"
+              sleep $((i * 5))
+              git pull --rebase origin main
+            done
+            exit 1
           fi
