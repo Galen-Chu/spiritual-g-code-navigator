@@ -21,13 +21,19 @@ STREAM = "G_Code_Navigator"
 TITLE = "每日導航"
 OUT_DIR = Path(__file__).resolve().parent / "out"
 
-# 暫時性錯誤（模型高負載 503／限流 429 等）指數退避重試；
-# 免費層尖峰時段可能連續滿載數分鐘（實測 2026-10-06 連 5 次全 503、
-# 持續超過 2 分 40 秒），重試視窗拉長到約 17 分鐘
-RETRYABLE_CODES = {429, 500, 502, 503, 504}
-MAX_ATTEMPTS = 6
+# 暫時性錯誤分兩類，重試策略不同：
+# - 5xx 過載／上游錯誤：指數退避重試，視窗約 17 分鐘
+#   （免費層尖峰時段可能連續滿載數分鐘，實測 2026-10-06 連 5 次全 503、
+#   持續超過 2 分 40 秒），等得起就值得等
+# - 429 限流：每分鐘額度約 60 秒內滾動恢復，等待後重試一兩次即可；
+#   若持續 429，通常是每日額度用罄（免費層，或金鑰與其他專案共用），
+#   重試再久也不會恢復——快速放棄，改由手動 dispatch 補產
+OVERLOAD_CODES = {500, 502, 503, 504}
+OVERLOAD_RETRIES = 5
 BACKOFF_BASE_SECONDS = 60
 BACKOFF_MAX_SECONDS = 300
+RATE_LIMIT_RETRIES = 2
+RATE_LIMIT_WAIT_SECONDS = 90
 
 RESPONSE_SCHEMA = {
     "type": "object",
@@ -67,7 +73,9 @@ def generate_spiritual_content(client: genai.Client, today: str) -> dict:
         response_mime_type="application/json",
         response_schema=RESPONSE_SCHEMA,
     )
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    overload_retries = 0
+    rate_limit_retries = 0
+    while True:
         try:
             response = client.models.generate_content(
                 model=MODEL, contents=build_prompt(today), config=config
@@ -86,22 +94,47 @@ def generate_spiritual_content(client: genai.Client, today: str) -> dict:
             return data
         except genai_errors.APIError as e:
             code = getattr(e, "code", None)
-            if code not in RETRYABLE_CODES or attempt == MAX_ATTEMPTS:
+            if code == 429:
+                if rate_limit_retries >= RATE_LIMIT_RETRIES:
+                    print(
+                        f"Gemini API 限流（429）重試 {rate_limit_retries} 次後仍失敗，"
+                        "當日內容缺文。每分鐘額度約 60 秒即恢復，持續 429 通常代表"
+                        "每日額度用罄（免費層，或金鑰與其他專案共用）——"
+                        "可至 AI Studio 檢查用量，或隔日手動 dispatch 補產"
+                        "（artifact 保留 14 天，Library 端隔日 backfill 會自動入庫）。",
+                        file=sys.stderr,
+                    )
+                    raise
+                rate_limit_retries += 1
+                wait = RATE_LIMIT_WAIT_SECONDS
                 print(
-                    f"Gemini API 重試 {MAX_ATTEMPTS - 1} 次後仍失敗"
-                    f"（HTTP {code}），當日內容缺文；"
-                    "可稍後手動 dispatch 補產（artifact 保留 14 天，"
-                    "Library 端隔日 backfill 會自動入庫）。",
+                    f"Gemini API 限流（429），{wait} 秒後重試"
+                    f"（{rate_limit_retries}/{RATE_LIMIT_RETRIES} 次重試）…",
+                    file=sys.stderr,
+                )
+            elif code in OVERLOAD_CODES:
+                if overload_retries >= OVERLOAD_RETRIES:
+                    print(
+                        f"Gemini API 過載（HTTP {code}）重試 {overload_retries} 次後"
+                        "仍失敗，當日內容缺文；可稍後手動 dispatch 補產"
+                        "（artifact 保留 14 天，Library 端隔日 backfill 會自動入庫）。",
+                        file=sys.stderr,
+                    )
+                    raise
+                overload_retries += 1
+                wait = min(BACKOFF_BASE_SECONDS * (2 ** (overload_retries - 1)),
+                           BACKOFF_MAX_SECONDS)
+                print(
+                    f"Gemini API 暫時性錯誤（HTTP {code}），"
+                    f"{wait} 秒後重試（{overload_retries}/{OVERLOAD_RETRIES} 次重試）…",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"Gemini API 錯誤（HTTP {code}），非暫時性錯誤，不重試。",
                     file=sys.stderr,
                 )
                 raise
-            wait = min(BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)),
-                       BACKOFF_MAX_SECONDS)
-            print(
-                f"Gemini API 暫時性錯誤（HTTP {code}），"
-                f"{wait} 秒後重試（{attempt}/{MAX_ATTEMPTS - 1} 次重試）…",
-                file=sys.stderr,
-            )
             time.sleep(wait)
 
 
