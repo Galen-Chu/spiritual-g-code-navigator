@@ -57,7 +57,7 @@ python -c "from google import genai; import os; genai.Client(api_key=os.environ[
 2. workflow 的 archive 步驟以 `github-actions[bot]` 身分 commit 回 main（無新檔則 no-op），並以 concurrency 群組序列化避免並發 push。
 3. [Obsidian_Library](https://github.com/Galen-Chu/Obsidian_Library) 的 `import-reports.yml` 每日以 `fetch_reports.py` 直接從本公開 repo 抓取入庫 `raw/reports/{date}/`——**免 token、無 artifact 14 天保留期限制**。
 4. 不需要在任何一邊設 PAT；Library 端過去為本 repo 設的 `SYNC_G_CODE_TOKEN` 已不需要，可撤銷。
-5. 缺文自癒：手動 dispatch 補產（commit 進 repo）後，Library 端 `--backfill` 自動入庫——repo 來源沒有 14 天時限，任何時候補都來得及。
+5. 缺文自癒：每次執行除了今天，也補產前 2 天缺的日報（不早於 2026-12-10；已存在即跳過，不覆寫）；另有台灣 15:23 備援場當天補回。更早的缺日用手動 dispatch 的 `date` 輸入補產（本地：`python main.py --date YYYY-MM-DD`，`--force` 覆寫）。Library 端 `--backfill 3` 抓來源最近 3 個日期，自癒視窗內的補產會自動入庫；更舊日期需在 Library 手動 dispatch 加大 backfill。
 
 ## 🚀 4. 執行與自動化 (Execution & Automation)
 
@@ -69,7 +69,7 @@ python main.py          # 產出落在 data/reports/（入庫目錄——本地�
 
 ### GitHub Actions 自動化 (Production)
 
-每天台灣時間 09:23（UTC 01:23，與 panopticon-g-code 同時段，刻意離開整點避開排程尖峰）自動執行；5xx 過載以指數退避重試約 17 分鐘，429 限流以 90 秒短重試兩次後快速放棄（持續 429 通常是每日額度用罄，重試無益）。每日 commit 也讓 repo 保持活躍——GitHub 會停用 60 天無活動 repo 的排程工作流程。
+每天台灣時間 09:23（UTC 01:23，與 panopticon-g-code 同時段，刻意離開整點避開排程尖峰）自動執行，15:23（UTC 07:23）備援場——早場成功則備援場全跳過、不呼叫 API；5xx 過載以指數退避重試約 17 分鐘，429 限流以 90 秒短重試兩次後快速放棄（持續 429 通常是每日額度用罄，重試無益）。每日 commit 也讓 repo 保持活躍——GitHub 會停用 60 天無活動 repo 的排程工作流程。
 
 本 repo 只需設定一個 Secret：
 

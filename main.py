@@ -1,9 +1,10 @@
+import argparse
 import json
 import os
 import sys
 import time
 import zoneinfo
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from google import genai
@@ -23,6 +24,16 @@ TITLE = "每日導航"
 # data/monitor）：CI 的 archive 步驟 commit 回 main；Library 端 import-reports
 # 管線直接由這裡抓取——免 token、無 artifact 14 天保留期限制
 OUT_DIR = Path(__file__).resolve().parent / "data" / "reports"
+
+# 自癒補缺：每次執行除了今天，也回頭補最近 LOOKBACK_DAYS 天缺的日報
+# （實例：2026-12-10 Gemini 503 重試耗盡、2026-12-01 排程未觸發）。
+# 今天＋前 2 天＝3 個日期，對齊 Library 端 import-reports 的 --backfill 3
+# （抓來源最近 3 個日期）——補出來的日子保證會被入庫
+LOOKBACK_DAYS = 2
+# 回存 repo 模型自 2026-12-11 起；更早的日子已經由 artifact 入庫 Library，
+# 本 repo 雖無檔案也不回頭補（Library 先查再寫會跳過，只是白花 API 額度）。
+# 2026-12-10 兩邊都缺，故從這天起算
+SELF_HEAL_SINCE = "2026-12-10"
 
 # 暫時性錯誤分兩類，重試策略不同：
 # - 5xx 過載／上游錯誤：指數退避重試，視窗約 17 分鐘
@@ -101,10 +112,10 @@ def generate_spiritual_content(client: genai.Client, today: str) -> dict:
                 if rate_limit_retries >= RATE_LIMIT_RETRIES:
                     print(
                         f"Gemini API 限流（429）重試 {rate_limit_retries} 次後仍失敗，"
-                        "當日內容缺文。每分鐘額度約 60 秒即恢復，持續 429 通常代表"
+                        f"{today} 內容缺文。每分鐘額度約 60 秒即恢復，持續 429 通常代表"
                         "每日額度用罄（免費層，或金鑰與其他專案共用）——"
-                        "可至 AI Studio 檢查用量，或隔日手動 dispatch 補產"
-                        "（artifact 保留 14 天，Library 端隔日 backfill 會自動入庫）。",
+                        "可至 AI Studio 檢查用量；下次排程會自動補缺"
+                        f"（{LOOKBACK_DAYS} 天內），或手動 dispatch 指定 date 補產。",
                         file=sys.stderr,
                     )
                     raise
@@ -119,8 +130,8 @@ def generate_spiritual_content(client: genai.Client, today: str) -> dict:
                 if overload_retries >= OVERLOAD_RETRIES:
                     print(
                         f"Gemini API 過載（HTTP {code}）重試 {overload_retries} 次後"
-                        "仍失敗，當日內容缺文；可稍後手動 dispatch 補產"
-                        "（artifact 保留 14 天，Library 端隔日 backfill 會自動入庫）。",
+                        f"仍失敗，{today} 內容缺文；下次排程會自動補缺"
+                        f"（{LOOKBACK_DAYS} 天內），或手動 dispatch 指定 date 補產。",
                         file=sys.stderr,
                     )
                     raise
@@ -178,31 +189,97 @@ def render_json(today: str, data: dict) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
 
 
+def report_paths(day: str) -> list:
+    stem = f"{day}_{STREAM}_{TITLE}"
+    return [OUT_DIR / (stem + suffix) for suffix in (".md", ".json")]
+
+
+def report_exists(day: str) -> bool:
+    return all(p.exists() for p in report_paths(day))
+
+
 def write_files(today: str, data: dict) -> list:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    stem = f"{today}_{STREAM}_{TITLE}"
     files = []
-    for suffix, text in ((".md", render_markdown(today, data)),
-                         (".json", render_json(today, data))):
-        path = OUT_DIR / (stem + suffix)
+    for path, text in zip(report_paths(today),
+                          (render_markdown(today, data), render_json(today, data))):
         # 契約：UTF-8 無 BOM、LF 換行
         path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
         files.append(path)
     return files
 
 
+def parse_date(value: str) -> str:
+    """argparse type：YYYY-MM-DD，且不可晚於台灣今天。"""
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"日期格式須為 YYYY-MM-DD：{value!r}")
+    if day > datetime.now(TZ).date():
+        raise argparse.ArgumentTypeError(f"不可補產未來日期：{value}")
+    return day.isoformat()
+
+
+def plan_dates(explicit: str | None, force: bool) -> list:
+    """決定這次要產出的日期（新到舊，今天優先）。
+
+    - 指定 --date：只處理該日（手動補產），不自癒；
+    - 未指定：今天＋前 LOOKBACK_DAYS 天中缺的（不早於 SELF_HEAL_SINCE）；
+    - 先查再寫：已存在即跳過，除非 --force（與 Library 端冪等語義一致，
+      避免同日重跑覆寫掉已入庫版本）。
+    """
+    if explicit:
+        candidates = [explicit]
+    else:
+        today = datetime.now(TZ).date()
+        candidates = [(today - timedelta(days=n)).isoformat()
+                      for n in range(LOOKBACK_DAYS + 1)]
+        candidates = [d for d in candidates if d >= SELF_HEAL_SINCE]
+    plan = []
+    for day in candidates:
+        if report_exists(day) and not force:
+            print(f"已存在，跳過：{day}")
+        else:
+            plan.append(day)
+    return plan
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Sync G-Code 每日導航產生器")
+    parser.add_argument("--date", type=parse_date,
+                        help="補產指定日期 YYYY-MM-DD（台灣日曆天）；省略＝今天＋自動補缺")
+    parser.add_argument("--force", action="store_true",
+                        help="已存在仍重新產出並覆寫")
+    args = parser.parse_args()
+
+    plan = plan_dates(args.date, args.force)
+    if not plan:
+        print("無待產日期。")
+        return
+
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("環境變數 GEMINI_API_KEY 未設定，請檢查 GitHub Actions 的 secret")
     client = genai.Client(api_key=api_key)
 
-    today = datetime.now(TZ).strftime("%Y-%m-%d")
-    print("正在解碼今日 G-Code...")
-    data = generate_spiritual_content(client, today)
-    print(render_markdown(today, data))
-    for path in write_files(today, data):
-        print(f"已輸出：{path}")
+    failed = []
+    for i, day in enumerate(plan):
+        print(f"正在解碼 {day} 的 G-Code...")
+        try:
+            data = generate_spiritual_content(client, day)
+        except Exception as e:
+            # 重試已耗盡＝API 此刻不可用，其餘日期多半也會失敗——
+            # 不再空等，留給下次排程自癒（已產出的日期照常回存）
+            failed = plan[i:]
+            print(f"{day} 產出失敗（{type(e).__name__}）；"
+                  f"本次未完成：{', '.join(failed)}", file=sys.stderr)
+            break
+        print(render_markdown(day, data))
+        for path in write_files(day, data):
+            print(f"已輸出：{path}")
+
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

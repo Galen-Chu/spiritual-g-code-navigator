@@ -33,8 +33,9 @@ and technical in tone — never vague, mystical, or "New Age fluffy."
 - **Bilingual Output** — every insight is generated in both English and Traditional Chinese (繁體中文)
 - **Flight Log Archive** — each run commits the day's MD + JSON to `data/reports/` in this repo (permanent history, same model as panopticon-g-code's `data/monitor`); the [Obsidian_Library](https://github.com/Galen-Chu/Obsidian_Library) `import-reports` pipeline pulls straight from this public repo into `raw/reports/` as the `G_Code_Navigator` stream — no tokens, no 14-day artifact window. The daily commit also keeps the repo active, so GitHub never disables the schedule for inactivity.
 - **Transient-Error Resilience** — Gemini 503/429 responses are retried with exponential backoff; a single API hiccup no longer costs a missing day
+- **Self-Healing Catch-up** — every run also regenerates any of the previous 2 days that are missing (e.g. retries exhausted, or GitHub skipped the schedule), and a 15:23 Taiwan backup cron recovers same-day failures; existing reports are skipped, never overwritten
 - **Serverless Architecture** — GitHub Actions handles scheduling and execution; no server to maintain
-- **Manual Trigger** — `workflow_dispatch` allows on-demand generation for testing
+- **Manual Trigger / Backfill** — `workflow_dispatch` allows on-demand generation; the optional `date` input (YYYY-MM-DD) regenerates a specific past day, `force` overwrites an existing one
 
 每日自動生成、雙語輸出、飛行日誌歸檔、暫時性錯誤重試、無伺服器架構、手動觸發——透過 GitHub Actions 排程，讓先行者每天早上收到為他們量身打造的導航指引，並自動歸檔進 Obsidian 知識庫。
 
@@ -105,9 +106,9 @@ is no longer needed for this repo and can be revoked.
 
 歸檔到 Obsidian_Library 兩邊都不需要 secret——Library 端直接從本公開 repo 抓取 `data/reports/`（契約詳見該庫 `raw/reports/README.md`）；Library 端為本 repo 設的 `SYNC_G_CODE_TOKEN` PAT 已不需要，可撤銷。
 
-To trigger manually: Actions → Daily Spiritual Navigator → Run workflow
+To trigger manually: Actions → Daily Spiritual Navigator → Run workflow (leave `date` empty for today + catch-up, or set it to backfill a specific day)
 
-手動觸發：Actions → Daily Spiritual Navigator → Run workflow
+手動觸發：Actions → Daily Spiritual Navigator → Run workflow（`date` 留空＝今天＋自動補缺；填日期＝補產該日；本地同理：`python main.py --date 2026-12-10`）
 
 ---
 

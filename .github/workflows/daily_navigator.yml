@@ -5,7 +5,19 @@ on:
     # 每天台灣時間早上 9:23 執行 (UTC 1:23)——與 panopticon-g-code 同時段，
     # 刻意離開整點，避開 GitHub Actions 排程尖峰（實測整點延遲可達 3～5 小時）
     - cron: '23 1 * * *'
+    # 同日備援場（台灣 15:23）：早場成功則先查再寫全跳過、不呼叫 API；
+    # 早場失敗或被 GitHub 延遲吞掉時當天補回，趕上 Library 20:18 入庫場
+    - cron: '23 7 * * *'
   workflow_dispatch: # 允許手動觸發測試／補產
+    inputs:
+      date:
+        description: '補產指定日期 YYYY-MM-DD（台灣日曆天）；留空＝今天＋自動補缺近 2 天'
+        required: false
+        default: ''
+      force:
+        description: '已存在仍重新產出並覆寫'
+        type: boolean
+        default: false
 
 # 回存步驟會 push 到 main——序列化，避免兩個觸發（排程＋手動補產）的 push 互相競爭
 concurrency:
@@ -32,21 +44,25 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run Navigator Script
-        id: navigator
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # inputs 經 env 傳入，不直接內插進 shell（防注入）；排程觸發時為空
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_FORCE: ${{ inputs.force }}
         run: |
-          python main.py
-          echo "REPORT_DATE=$(TZ=Asia/Taipei date +%F)" >> "$GITHUB_OUTPUT"
+          args=()
+          if [ -n "$INPUT_DATE" ]; then args+=(--date "$INPUT_DATE"); fi
+          if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
+          python main.py "${args[@]}"
 
       - name: Archive daily notes (commit to main)
+        # 多日補產時前面日期成功、後面失敗：已產出的照常回存（job 仍標記失敗）
+        if: ${{ !cancelled() }}
         # 每日筆記回存本 repo 的 data/reports/（git 當長期檔案庫，作法同
         # panopticon-g-code）；Obsidian_Library 的 import-reports 管線改由
         # 本 repo 抓取（公開 repo 免 token、無 artifact 14 天保留期限制）。
         # 每日 commit 亦讓 repo 保持活躍（GitHub 會停用 60 天無活動
         # repo 的排程工作流程）。
-        env:
-          REPORT_DATE: ${{ steps.navigator.outputs.REPORT_DATE }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -54,6 +70,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No new notes to archive."
           else
-            git commit -m "data: archive ${REPORT_DATE} navigator report"
+            dates=$(git diff --cached --name-only | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -u | paste -sd, -)
+            git commit -m "data: archive ${dates} navigator report"
             git push
           fi
