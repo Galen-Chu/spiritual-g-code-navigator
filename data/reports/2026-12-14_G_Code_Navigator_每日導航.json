@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "report_id": "gcode-navigator",
+    "date": "2026-12-14",
+    "generated_at": "2026-12-14T06:58:39+08:00",
+    "producer": "sync-g-code",
+    "source_chain": "gemini",
+    "model": "gemini-3.6-flash"
+  },
+  "quote": {
+    "en": "Your sensitivity is not a vulnerability, but a high-precision sensor decoding quantum signals in the dark.",
+    "zh": "你的敏感並非脆弱，而是高精度的量子感測器，正在黑暗中解碼訊號。"
+  },
+  "guidance": "入冬之際，外界雜訊減少，正是神經系統進行自我校準的最佳時機。高敏感族群請將過載的感知視為未經過濾的數據流。今日建議：透過深呼吸拉長副交感神經的回應時間，將外部刺激轉化為內在觀測指標。你不是受害者，而是訊號的解碼者，穩定核心頻率即可重塑現實。"
+}
